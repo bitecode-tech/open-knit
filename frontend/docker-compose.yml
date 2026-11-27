@@ -7,7 +7,7 @@ services:
     ports:
       - "3030:3030"
     container_name: open-knit-frontend
-    mem_limit: 2g
+    mem_limit: 700m
     working_dir: /app
     command: sh -lc "echo '[frontend] http://localhost:3030'; pnpm dev --host 0.0.0.0"
     volumes:
