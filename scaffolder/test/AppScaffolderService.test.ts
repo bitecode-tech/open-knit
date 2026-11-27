@@ -12,13 +12,12 @@ const FIGMA_SKILL_ZIP_PATH = ".agents/skills/figma-focused-implementation/SKILL.
 
 test("base app ZIP always includes the focused Figma implementation skill", async () => {
     const temporaryRoot = fs.mkdtempSync(path.join(os.tmpdir(), "open-knit-figma-skill-"));
-    const backendRoot = path.join(temporaryRoot, "backend");
+    const repositoryRoot = path.resolve(__dirname, "..", "..");
+    const backendRoot = path.join(repositoryRoot, "backend");
     const frontendRoot = path.join(temporaryRoot, "frontend");
     const outputRoot = path.join(temporaryRoot, "output");
-    fs.mkdirSync(backendRoot, {recursive: true});
     fs.mkdirSync(frontendRoot, {recursive: true});
 
-    const repositoryRoot = path.resolve(__dirname, "..", "..");
     const runContext: ScaffolderRunContext = {
         resolvedPaths: {
             scaffolderRoot: path.join(repositoryRoot, "scaffolder"),
@@ -29,7 +28,7 @@ test("base app ZIP always includes the focused Figma implementation skill", asyn
             frontendModulesRoot: path.join(frontendRoot, "modules"),
             outputRoot
         },
-        backendRootItems: new Set<string>(),
+        backendRootItems: new Set(["docker-compose.yml"]),
         frontendRootItems: new Set<string>(),
         repoRootItems: new Set(["AGENTS.md"]),
         moduleAliases: {},
@@ -56,6 +55,8 @@ test("base app ZIP always includes the focused Figma implementation skill", asyn
 
         assert.ok(zipEntries.includes(FIGMA_SKILL_ZIP_PATH));
         assert.ok(zipEntries.includes("AGENTS.md"));
+        assert.ok(zipEntries.includes("backend/scripts/dev-backend-watch.sh"));
+        assert.ok(zipEntries.includes("backend/scripts/gradle-container-builddir.init.gradle"));
         assert.match(generatedAgents, /\.agents\/skills\/figma-focused-implementation\/SKILL\.md/);
         assert.equal(
             fs.readFileSync(path.join(outputRoot, ".cache", "app-base", FIGMA_SKILL_ZIP_PATH), "utf8"),

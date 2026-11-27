@@ -4,6 +4,7 @@ import tailwindcss from "@tailwindcss/vite";
 import flowbiteReact from "flowbite-react/plugin/vite";
 import svgr from 'vite-plugin-svgr';
 import path from 'path';
+import process from 'node:process';
 
 // https://vite.dev/config/
 export default defineConfig({
@@ -21,7 +22,8 @@ export default defineConfig({
         }
     },
     server: {
-        host: true
+        host: true,
+        ...(process.env.DEV_WATCH !== 'true' ? {watch: null, hmr: false} : {})
     },
     resolve: {
         alias: {

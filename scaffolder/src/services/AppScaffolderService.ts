@@ -197,7 +197,12 @@ class AppScaffolderService {
             "docker-compose.yml"
         ]);
 
-        for (const rootItem of backendRootItems) {
+        const templateRootItems = new Set(backendRootItems);
+        if (templateRootItems.has("docker-compose.yml")) {
+            templateRootItems.add("scripts");
+        }
+
+        for (const rootItem of templateRootItems) {
             if (skipRootEntries.has(rootItem) || rootItem === "modules") {
                 continue;
             }

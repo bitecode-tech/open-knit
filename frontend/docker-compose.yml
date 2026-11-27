@@ -7,6 +7,7 @@ services:
     ports:
       - "3030:3030"
     container_name: open-knit-frontend
+    mem_limit: 2g
     working_dir: /app
     command: sh -lc "echo '[frontend] http://localhost:3030'; pnpm dev --host 0.0.0.0"
     volumes:
@@ -15,6 +16,7 @@ services:
       - node-modules:/app/node_modules
       - vite-cache:/app/node_modules/.vite
     environment:
+      DEV_WATCH: "${DEV_WATCH:-false}"
       PNPM_STORE_DIR: /pnpm-store
 
 volumes:

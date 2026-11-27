@@ -98,8 +98,8 @@ On Windows/WSL, use Docker Compose Watch instead:
 docker compose -f docker-compose-windows.yml watch
 ```
 
-On Linux, backend changes trigger quick restarts inside the container through the backend watcher script, and the frontend uses Vite HMR.
-On Windows/WSL, Compose Watch syncs backend files into the container and restarts the app when needed.
+File watching is off by default. On Linux, restart the app containers after code changes, or run `DEV_WATCH=true docker compose up` to enable automatic backend restarts and frontend HMR.
+On Windows/WSL, use Compose Watch as shown above to sync backend changes and restart the app. Set `DEV_WATCH=true` to also enable Vite HMR.
 
 Toggle demo data in your generated backend `.env`:
 

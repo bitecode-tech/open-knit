@@ -1,6 +1,7 @@
 services:
   app:
     container_name: open-knit-backend
+    mem_limit: 3g
     build:
       context: .
       dockerfile: Dockerfile-dev
@@ -18,8 +19,9 @@ services:
       - gradle-cache:/tmp/gradle-home
       - gradle-project-cache:/tmp/gradle-project-cache
       - gradle-build-output:/tmp/open-knit-gradle-build
-    command: sh -lc "chmod +x ./scripts/dev-backend-watch.sh && ./scripts/dev-backend-watch.sh"
+    command: sh -lc "chmod +x ./scripts/dev-backend-watch.sh && exec ./scripts/dev-backend-watch.sh"
     environment:
+      DEV_WATCH: "${DEV_WATCH:-false}"
       HOST_UID: "${UID:-1000}"
       HOST_GID: "${GID:-1000}"
       GRADLE_USER_HOME: /tmp/gradle-home
@@ -32,6 +34,7 @@ services:
 
   postgres:
     container_name: open-knit-postgres
+    mem_limit: 1g
     image: pgvector/pgvector:pg17
     environment:
       POSTGRES_USER: test

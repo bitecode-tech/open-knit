@@ -58,7 +58,6 @@ prepare_runtime_user() {
 
 start_app() {
     echo "[backend] starting application"
-    chmod +x ./gradlew
     export GRADLE_USER_HOME
     if [ "$(id -u)" -eq 0 ]; then
         if ! command -v su-exec >/dev/null 2>&1; then
@@ -68,13 +67,21 @@ start_app() {
 
         exec su-exec "$APP_USER:$APP_GROUP" "$0" --run-app
     fi
-    ./gradlew \
+    if [ "${DEV_WATCH:-false}" != "true" ]; then
+        run_app
+    fi
+
+    run_app &
+    APP_PID=$!
+}
+
+run_app() {
+    exec sh ./gradlew \
       -Dorg.gradle.projectcachedir="$GRADLE_PROJECT_CACHE_DIR" \
       -I "$GRADLE_INIT_SCRIPT" \
       bootRun \
       --no-daemon \
-      --console=plain &
-    APP_PID=$!
+      --console=plain
 }
 
 handle_exit() {
@@ -88,6 +95,10 @@ if [ "${1:-}" = "--run-app" ]; then
 fi
 
 prepare_runtime_user
+if [ "${DEV_WATCH:-false}" != "true" ]; then
+    start_app
+fi
+
 LAST_FINGERPRINT="$(compute_fingerprint)"
 start_app
 

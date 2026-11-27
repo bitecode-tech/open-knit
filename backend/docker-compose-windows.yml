@@ -1,6 +1,7 @@
 services:
   app:
     container_name: open-knit-backend
+    mem_limit: 3g
     build:
       context: .
       dockerfile: Dockerfile-dev
@@ -44,6 +45,7 @@ services:
             - "**/.gradle/"
             - "**/out/"
     environment:
+      DEV_WATCH: "${DEV_WATCH:-false}"
       GRADLE_USER_HOME: /tmp/gradle-home
       GRADLE_PROJECT_CACHE_DIR: /tmp/gradle-project-cache
       GRADLE_BUILD_ROOT_DIR: /tmp/open-knit-gradle-build
@@ -54,6 +56,7 @@ services:
 
   postgres:
     container_name: open-knit-postgres
+    mem_limit: 1g
     image: pgvector/pgvector:pg17
     environment:
       POSTGRES_USER: test
