@@ -79,6 +79,8 @@
 - **Missing config/_modules:** `ai`, `wallet`
 
 ## Build, Test, and Run
+- While editing code, stop this project's application containers to reduce resource use. Start or restart them only when needed to verify a real code change, then stop them after verification.
+- Preserve any required post-delivery runtime refresh. Do not stop database or infrastructure containers unless project rules require it.
 - Backend
   - Build: `cd backend && ./gradlew build`
   - Test: `./gradlew test` (uses JUnit; some tests may start Testcontainers → ensure Docker is running)
