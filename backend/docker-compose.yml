@@ -2,6 +2,7 @@ services:
   app:
     container_name: open-knit-backend
     mem_limit: 1536m
+    cpus: 1.0
     build:
       context: .
       dockerfile: Dockerfile-dev
@@ -35,6 +36,7 @@ services:
   postgres:
     container_name: open-knit-postgres
     mem_limit: 512m
+    cpus: 1.0
     image: pgvector/pgvector:pg17
     environment:
       POSTGRES_USER: test
