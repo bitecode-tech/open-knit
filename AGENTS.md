@@ -5,6 +5,10 @@
 - Keep replies short and avoid walls of text.
 - Prefer short bullet lists when sharing several points.
 
+## Temporary Artifacts
+- Put temporary screenshots, scripts, logs, reports, and other disposable task artifacts under the current workspace's ignored `temp/` directory or another explicitly Git-ignored directory. Do not leave them in a checkout root.
+- Keep requested deliverables and durable project files in their intended locations. Check ownership before cleanup; ignored does not mean safe to delete.
+
 ## Project Structure & Modules
 - Root contains two submodules: `backend/` (Spring Boot, Gradle) and `frontend/` (React + Vite + TypeScript).
 - Initialize or update submodules: `git submodule update --init --recursive`.
