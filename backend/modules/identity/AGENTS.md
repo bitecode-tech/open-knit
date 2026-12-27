@@ -27,8 +27,9 @@ OAuth2 identity linking, and admin user/account operations.
 
 1. Sign-in and token issue
     - Trigger: `POST /oauth/login`
-    - Steps: validate credentials, enforce email verification and MFA, lock the user row and recheck the password hash (login and password change serialize on it), mint refresh token, mint access token bound to it (`sid` = refresh token row id), set refresh cookie.
+    - Steps: validate credentials, enforce email verification and MFA, lock the user row and recheck the password hash (login and password change serialize on it), mint a new refresh token (one row per login; other sessions stay active), mint access token bound to it (`sid` = refresh token row id), set refresh cookie.
     - Output: `SignInResponse` with access token and user details.
+    - Logout (`POST /oauth/logout`) revokes only the row named by the `refreshTokenId` cookie and clears the cookie; a missing, unreadable or unknown cookie still answers 200.
     - Failure/edge cases: unverified email, invalid MFA code, unsupported MFA method, auth failure.
 2. Access token refresh
     - Trigger: `POST /oauth/tokens/access` with `refreshTokenId` cookie.
@@ -49,11 +50,14 @@ OAuth2 identity linking, and admin user/account operations.
     - Trigger: `POST /users/passwords/recovery/{username}` and `POST /users/passwords/recovery`.
     - Steps: generate one-time verification token, email reset link, verify token, update hashed password, revoke all active refresh tokens of the user.
     - Output: password reset completed; every earlier session ends.
-    - Password change (`PUT /users/passwords`) also revokes all active refresh tokens, then sets a new refresh cookie with the latest revoked expiry.
-    - Failure/edge cases: unknown user, invalid/expired code, email send failure.
+    - A code works only while the password is the one that existed when the code was issued; after any password change or reset it answers 404.
+    - Password change (`PUT /users/passwords`) also revokes all active refresh tokens, then sets a new refresh cookie with the expiry of the calling session (`sid` of its access token). A missing or wrong current password, or a missing new one, answers 400.
+    - A new password over 72 UTF-8 bytes (BCrypt limit) answers 400. The reset bulk update bumps `User.version`, so a stale entity write cannot restore the old password.
+    - Passwordless accounts (for example OAuth2 sign-up) get 403 from `PUT /users/passwords`; they set the first password through the emailed reset link, which proves mailbox control.
+    - Failure/edge cases: unknown user, invalid/expired/outdated code, email send failure.
 6. OAuth2 sign-in and account linking
     - Trigger: OAuth2 success callback.
-    - Steps: resolve provider identity, link to existing user or create new confirmed user, issue refresh cookie, redirect with access token.
+    - Steps: resolve provider identity, link to existing user or create new confirmed user, issue a new refresh token and cookie (one per sign-in), redirect with access token.
     - Output: authenticated user session.
     - Failure/edge cases: unsupported provider, malformed provider attributes.
 7. Admin user management
@@ -138,7 +142,7 @@ OAuth2 identity linking, and admin user/account operations.
 #### service
 
 - `AuthService`: authentication orchestration with MFA checks and token issuance.
-- `JwtService`: JWT generation/validation (access token requires an active refresh token row) and refresh-token persistence/revocation/replacement.
+- `JwtService`: JWT generation/validation (access token requires an active refresh token row) and refresh-token persistence/revocation (single token or all of a user)/replacement.
 - `OAuth2ProvidersService`: OAuth2 user loading, identity linking, success redirect token issuance.
 - `TOTPService`: TOTP QR/secret generation and code verification.
 - `UserService`: user lifecycle domain logic and `UserDetailsService` implementation.

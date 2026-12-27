@@ -15,11 +15,13 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
+import org.springframework.lang.Nullable;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.client.HttpClientErrorException;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.util.Optional;
 import java.util.UUID;
 
 @Slf4j
@@ -35,6 +37,7 @@ public class AuthController {
     public final static String PATH_MAPPING = "/api/oauth";
     private final AuthService authService;
     private final AuthenticatedUserMapper mapper;
+    private final JwtService jwtService;
 
     @PermitAll
     @PostMapping("/login")
@@ -48,7 +51,9 @@ public class AuthController {
 
     @PermitAll
     @PostMapping("/logout")
-    public void logout(HttpServletResponse response) {
+    public void logout(@CookieValue(name = REFRESH_TOKEN_COOKIE_NAME, required = false) String refreshToken,
+                       HttpServletResponse response) {
+        parseRefreshTokenId(refreshToken).ifPresent(jwtService::revokeRefreshToken);
         Cookie cookie = new Cookie(REFRESH_TOKEN_COOKIE_NAME, "");
         cookie.setPath("/");
         cookie.setMaxAge(0);
@@ -60,16 +65,9 @@ public class AuthController {
     @PermitAll
     @PostMapping("/tokens/access")
     public RefreshTokenResponse refreshAccessToken(@CookieValue(name = REFRESH_TOKEN_COOKIE_NAME, required = false) String refreshToken) {
-        if (refreshToken != null) {
-            UUID refreshTokenId;
-            try {
-                refreshTokenId = UUID.fromString(refreshToken);
-            } catch (IllegalArgumentException e) {
-                throw new HttpClientErrorException(HttpStatus.NOT_FOUND);
-            }
-            return mapper.toRefreshTokenResponse(authService.generateAccessToken(refreshTokenId));
-        }
-        throw new HttpClientErrorException(HttpStatus.NOT_FOUND);
+        var refreshTokenId = parseRefreshTokenId(refreshToken)
+                .orElseThrow(() -> new HttpClientErrorException(HttpStatus.NOT_FOUND));
+        return mapper.toRefreshTokenResponse(authService.generateAccessToken(refreshTokenId));
     }
 
     public static Cookie createRefreshTokenCookie(RefreshToken refreshToken, EnvProfile activeProfile) {
@@ -80,5 +78,16 @@ public class AuthController {
         cookie.setAttribute("SameSite", "Lax");
         cookie.setMaxAge(((int) Duration.between(Instant.now(), refreshToken.getExpirationTime()).getSeconds()));
         return cookie;
+    }
+
+    private static Optional<UUID> parseRefreshTokenId(@Nullable String cookieValue) {
+        if (cookieValue == null) {
+            return Optional.empty();
+        }
+        try {
+            return Optional.of(UUID.fromString(cookieValue));
+        } catch (IllegalArgumentException e) {
+            return Optional.empty();
+        }
     }
 }

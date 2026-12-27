@@ -4,6 +4,7 @@ import {createRoot} from 'react-dom/client'
 import App from '@app/App.tsx'
 import {QueryClient, QueryClientProvider} from '@tanstack/react-query';
 import {createTheme, ThemeConfig, ThemeProvider} from "flowbite-react";
+import {z} from "zod";
 import {FlowbiteModalCustomTheme} from "@common/config/themes/flowbite/global/FlowbiteModalCustomTheme.ts";
 import {FlowbiteButtonCustomTheme} from "@common/config/themes/flowbite/global/FlowbiteButtonCustomTheme.ts";
 import {FlowbiteHelperTextCustomTheme} from "@common/config/themes/flowbite/global/FlowbiteHelperTextCustomTheme.ts";
@@ -25,6 +26,9 @@ const customTheme = createTheme({
     tabs: FlowbiteTabsCustomTheme,
     drawer: FlowbiteDrawerCustomTheme
 });
+
+// zod's default message for an untouched field is parser text; schema messages still take precedence.
+z.config({customError: (issue) => issue.input === undefined ? "Required" : undefined});
 
 createRoot(document.getElementById('root')!).render(
     <StrictMode>

@@ -16,7 +16,7 @@ interface FormInputs {
 }
 
 const formSchema = z.object({
-    email: z.string().email("Must be email"),
+    email: z.email("Must be email"),
 });
 
 export function ForgotPasswordFormPage() {

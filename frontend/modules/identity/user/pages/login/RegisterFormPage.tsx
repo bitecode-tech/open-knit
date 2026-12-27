@@ -22,7 +22,7 @@ interface FormInputs {
 }
 
 const formSchema = z.object({
-    email: z.string().email("Must be email"),
+    email: z.email("Must be email"),
     password: z.string().min(8, "Passwords need to be at least 8 characters"),
     confirmPassword: z.string().optional(),
     terms: z.boolean()

@@ -21,7 +21,7 @@ interface FormInputs extends UpdateSubscriptionPlanRequest {
 }
 
 const formSchema = z.object({
-    price: z.number({coerce: true}),
+    price: z.coerce.number<number>(),
 });
 
 export function UpdateSubscriptionPlanModal({showModal, setShowModal, subscriptionPlan}: UpdateSubscriptionPlanModalProps) {

@@ -1,8 +1,8 @@
 import {AxiosResponse} from "axios";
 
 export function downloadDocumentResponse(response: AxiosResponse<Blob>, filename: string) {
-    const contentType = response.headers["content-type"] ?? response.data.type;
-    const isPdfDocument = contentType?.includes("application/pdf") || filename.toLowerCase().endsWith(".pdf");
+    const contentType = String(response.headers["content-type"] ?? response.data.type);
+    const isPdfDocument = contentType.includes("application/pdf") || filename.toLowerCase().endsWith(".pdf");
     const fileUrl = URL.createObjectURL(response.data);
 
     if (isPdfDocument) {

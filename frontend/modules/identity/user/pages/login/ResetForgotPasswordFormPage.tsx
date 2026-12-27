@@ -8,6 +8,8 @@ import {GenericButton} from "@common/components/blocks/GenericButton.tsx";
 import React, {useState} from "react";
 import {CardBody, CardFooter, CommonAuthLoginCard} from "@identity/auth/components/hero/CommonAuthLoginCard.tsx";
 import {GenericFormTextInput} from "@common/components/forms/GenericFormTextInput.tsx";
+import {showToast} from "@common/components/blocks/ToastManager.tsx";
+import {useAuth} from "@identity/auth/contexts/AuthContext.tsx";
 
 interface FormInputs {
     password: string
@@ -15,7 +17,9 @@ interface FormInputs {
 }
 
 const formSchema = z.object({
-    password: z.string().min(5, "Must be min 5 chars"),
+    password: z.string()
+        .min(8, "Passwords need to be at least 8 characters")
+        .refine((value) => new TextEncoder().encode(value).length <= 72, "Password is too long"),
     confirmPassword: z.string(),
 }).refine((data) => data.password === data.confirmPassword, {
     message: "Passwords must match",
@@ -28,6 +32,7 @@ export function ResetForgotPasswordFormPage() {
     const verificationCode = searchParams.get('verificationCode');
     const [isPending, setIsPending] = useState(false)
     const [isSuccess, setIsSuccess] = useState(false)
+    const {refreshAuth} = useAuth();
 
     if (!verificationCode) {
         navigation("/login")
@@ -46,9 +51,11 @@ export function ResetForgotPasswordFormPage() {
         try {
             setIsPending(true)
             await UserService.resetForgotPassword(verificationCode!, password);
+            // The reset ends every session, including one this browser may still hold.
+            await refreshAuth();
             setIsSuccess(true)
-        } catch (error) {
-            console.log(error)
+        } catch {
+            showToast("error", "Could not reset the password. The link may no longer be valid.");
         } finally {
             setIsPending(false)
         }

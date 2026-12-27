@@ -7,16 +7,19 @@ import {showToast} from "@common/components/blocks/ToastManager.tsx";
 import {GenericFormTextInput} from "@common/components/forms/GenericFormTextInput.tsx";
 import {GenericButton} from "@common/components/blocks/GenericButton.tsx";
 import {useAuth} from "@identity/auth/contexts/AuthContext.tsx";
+import {PasswordSetupLinkSection} from "@identity/user/components/settings/password/PasswordSetupLinkSection.tsx";
 
 interface FormInputs {
-    currentPassword?: string,
+    currentPassword: string,
     newPassword: string
     confirmPassword: string
 }
 
 const formSchema = z.object({
-    currentPassword: z.string().optional(),
-    newPassword: z.string().min(8, "Passwords need to be at least 8 characters"),
+    currentPassword: z.string().min(1, "Enter your current password"),
+    newPassword: z.string()
+        .min(8, "Passwords need to be at least 8 characters")
+        .refine((value) => new TextEncoder().encode(value).length <= 72, "Password is too long"),
     confirmPassword: z.string()
 }).refine((data) => data.newPassword === data.confirmPassword, {
     message: "Passwords must match",
@@ -36,7 +39,7 @@ export function UpdateUserPasswordSection() {
         mode: 'onBlur',
         resolver: zodResolver(formSchema),
         defaultValues: {
-            currentPassword: undefined,
+            currentPassword: "",
             newPassword: "",
             confirmPassword: "",
         }
@@ -58,6 +61,11 @@ export function UpdateUserPasswordSection() {
             showToast("error", "Error");
         }
     };
+
+    if (user?.emptyPassword) {
+        return <PasswordSetupLinkSection email={user.email}/>;
+    }
+
     return (
         <div className="flex flex-col gap-1 md:gap-4">
             <form className="flex flex-col justify-center gap-4" onSubmit={handleSubmit(onSubmit)}>
@@ -68,7 +76,6 @@ export function UpdateUserPasswordSection() {
                                     label="Enter your current password"
                                     required
                                     type="password"
-                                    disabled={user?.emptyPassword}
                                     className="md:w-[426px]"
                                     errors={errors}
                                     field={field}/>

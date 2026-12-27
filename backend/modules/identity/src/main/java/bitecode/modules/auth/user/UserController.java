@@ -6,6 +6,7 @@ import bitecode.modules._common.shared.identity.user.model.data.UserDataDetails;
 import bitecode.modules._common.shared.identity.user.model.data.UserDetails;
 import bitecode.modules._common.util.AuthUtils;
 import bitecode.modules.auth.auth.AuthController;
+import bitecode.modules.auth.auth.JwtService;
 import bitecode.modules.auth.user.model.data.SetupMfaMethodDetails;
 import bitecode.modules.auth.user.model.mapper.UserDataMapper;
 import bitecode.modules.auth.user.model.mapper.UserMapper;
@@ -16,6 +17,7 @@ import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.client.HttpClientErrorException;
@@ -32,10 +34,12 @@ public class UserController {
     private EnvProfile activeProfile;
 
     public static final String PATH_MAPPING = "/api/users";
+    private static final String BEARER_PREFIX = "Bearer ";
 
     private final UserService userService;
     private final UserMapper userMapper;
     private final UserDataMapper userDataMapper;
+    private final JwtService jwtService;
 
     @GetMapping("/self")
     public UserDetails getSelfUser() {
@@ -96,14 +100,19 @@ public class UserController {
 
     @PermitAll
     @PostMapping("/passwords/recovery")
-    public void resetForgottenPassword(@RequestBody ResetForgottenPasswordRequest request) {
+    public void resetForgottenPassword(@RequestBody @Valid ResetForgottenPasswordRequest request) {
         userService.resetForgottenPassword(request);
     }
 
     @PermitAll
     @PutMapping("/passwords")
-    public void changePassword(@RequestBody @Valid ChangePasswordRequest request, HttpServletResponse response) {
-        var refreshToken = userService.changePassword(AuthUtils.getUserId(), request.newPassword(), request.oldPassword());
+    public void changePassword(@RequestBody @Valid ChangePasswordRequest request,
+                               @RequestHeader(name = HttpHeaders.AUTHORIZATION, required = false) String authorizationHeader,
+                               HttpServletResponse response) {
+        // resolved first, so that an anonymous call is refused before the header is read
+        var userId = AuthUtils.getUserId();
+        var sessionId = jwtService.extractSessionId(authorizationHeader.substring(BEARER_PREFIX.length()));
+        var refreshToken = userService.changePassword(userId, request.newPassword(), request.oldPassword(), sessionId);
         response.addCookie(AuthController.createRefreshTokenCookie(refreshToken, activeProfile));
     }
 }

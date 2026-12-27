@@ -1,15 +1,15 @@
 import fs from "fs";
-import archiver from "archiver";
+import {type Archiver, ZipArchive} from "archiver";
 import yauzl from "yauzl";
 
 class ZipService {
     async createZipFromEntries(
         zipFilePath: string,
-        addEntries: (archive: archiver.Archiver) => void | Promise<void>
+        addEntries: (archive: Archiver) => void | Promise<void>
     ): Promise<void> {
         await new Promise<void>((resolve, reject) => {
             const outputStream = fs.createWriteStream(zipFilePath);
-            const archive = archiver("zip", {zlib: {level: 1}});
+            const archive = new ZipArchive({zlib: {level: 1}});
 
             outputStream.on("close", () => resolve());
             outputStream.on("error", (error) => reject(error));
@@ -26,12 +26,12 @@ class ZipService {
     async createZipFromBaseZipAndEntries(
         baseZipPath: string,
         zipFilePath: string,
-        addEntries: (archive: archiver.Archiver) => void | Promise<void>,
+        addEntries: (archive: Archiver) => void | Promise<void>,
         excludedBaseEntries: ReadonlySet<string> = new Set<string>()
     ): Promise<void> {
         await new Promise<void>((resolve, reject) => {
             const outputStream = fs.createWriteStream(zipFilePath);
-            const archive = archiver("zip", {zlib: {level: 1}});
+            const archive = new ZipArchive({zlib: {level: 1}});
 
             outputStream.on("close", () => resolve());
             outputStream.on("error", (error) => reject(error));
