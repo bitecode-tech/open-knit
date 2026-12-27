@@ -23,7 +23,7 @@ public interface Paths {
         String basePath = UserController.PATH_MAPPING;
 
         interface GET {
-
+            String self = basePath + "/self";
         }
 
         interface POST {
@@ -36,6 +36,7 @@ public interface Paths {
 
         interface PUT {
             String mfa = basePath + "/mfa";
+            String changePassword = basePath + "/passwords";
         }
     }
 

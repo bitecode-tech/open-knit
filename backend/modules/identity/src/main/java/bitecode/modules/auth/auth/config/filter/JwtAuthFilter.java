@@ -2,12 +2,14 @@ package bitecode.modules.auth.auth.config.filter;
 
 import bitecode.modules.auth.auth.JwtService;
 import bitecode.modules.auth.user.UserService;
+import io.jsonwebtoken.Claims;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.authorization.AuthorizationDeniedException;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.web.authentication.WebAuthenticationDetailsSource;
 import org.springframework.stereotype.Component;
@@ -28,7 +30,13 @@ public class JwtAuthFilter extends OncePerRequestFilter {
         String authHeader = request.getHeader("Authorization");
         if (authHeader != null && authHeader.startsWith("Bearer ")) {
             String tokenStr = authHeader.substring(7);
-            var decodedToken = jwtService.decodeToken(tokenStr);
+            Claims decodedToken;
+            try {
+                decodedToken = jwtService.decodeToken(tokenStr);
+            } catch (AuthorizationDeniedException e) {
+                filterChain.doFilter(request, response);
+                return;
+            }
             String userName = jwtService.extractUsername(decodedToken);
             if (userName != null && SecurityContextHolder.getContext().getAuthentication() == null) {
                 var user = userService.loadUserByUsername(userName);

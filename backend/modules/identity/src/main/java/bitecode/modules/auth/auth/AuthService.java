@@ -73,9 +73,14 @@ public class AuthService {
             }
         }
 
+        // A password change may have committed since authentication; the lock also holds off the next one.
+        if (!user.getPassword().equals(userService.lockPasswordHash(user.getId()))) {
+            throw new HttpClientErrorException(HttpStatus.UNAUTHORIZED);
+        }
+        var refreshToken = jwtService.generateRefreshToken(user, !request.rememberDevice());
         return authUserBuilder
-                .refreshToken(jwtService.generateRefreshToken(user, !request.rememberDevice()))
-                .accessToken(jwtService.generateAccessToken(user))
+                .refreshToken(refreshToken)
+                .accessToken(jwtService.generateAccessToken(user, refreshToken))
                 .user(userMapper.toUserDetails(user))
                 .build();
     }
@@ -89,7 +94,7 @@ public class AuthService {
 
         return AuthenticatedUserDetails.builder()
                 .user(userMapper.toUserDetails(user))
-                .accessToken(jwtService.generateAccessToken(user))
+                .accessToken(jwtService.generateAccessToken(user, refreshToken))
                 .build();
     }
 

@@ -27,14 +27,14 @@ OAuth2 identity linking, and admin user/account operations.
 
 1. Sign-in and token issue
     - Trigger: `POST /oauth/login`
-    - Steps: validate credentials, enforce email verification and MFA, mint refresh token, mint access token, set refresh cookie.
+    - Steps: validate credentials, enforce email verification and MFA, lock the user row and recheck the password hash (login and password change serialize on it), mint refresh token, mint access token bound to it (`sid` = refresh token row id), set refresh cookie.
     - Output: `SignInResponse` with access token and user details.
     - Failure/edge cases: unverified email, invalid MFA code, unsupported MFA method, auth failure.
 2. Access token refresh
     - Trigger: `POST /oauth/tokens/access` with `refreshTokenId` cookie.
-    - Steps: validate refresh token UUID and expiry/revocation, load user, mint access token.
+    - Steps: validate refresh token UUID and expiry/revocation, load user, mint access token with that row's `sid`.
     - Output: `RefreshTokenResponse`.
-    - Failure/edge cases: missing cookie, revoked/expired token, missing user.
+    - Failure/edge cases: missing cookie, revoked/expired token, missing user. Access tokens without `sid`, or whose refresh token row is revoked/expired, are refused.
 3. User registration and email verification
     - Trigger: `POST /users` then `POST /users/confirmations/{verificationCode}`.
     - Steps: create user+default role+userData, send verification email with code, confirm and mark `emailConfirmed=true`.
@@ -47,8 +47,9 @@ OAuth2 identity linking, and admin user/account operations.
     - Failure/edge cases: bad code, unsupported method, QR generation errors.
 5. Forgotten password recovery
     - Trigger: `POST /users/passwords/recovery/{username}` and `POST /users/passwords/recovery`.
-    - Steps: generate one-time verification token, email reset link, verify token, update hashed password.
-    - Output: password reset completed.
+    - Steps: generate one-time verification token, email reset link, verify token, update hashed password, revoke all active refresh tokens of the user.
+    - Output: password reset completed; every earlier session ends.
+    - Password change (`PUT /users/passwords`) also revokes all active refresh tokens, then sets a new refresh cookie with the latest revoked expiry.
     - Failure/edge cases: unknown user, invalid/expired code, email send failure.
 6. OAuth2 sign-in and account linking
     - Trigger: OAuth2 success callback.
@@ -118,7 +119,7 @@ OAuth2 identity linking, and admin user/account operations.
 - `SecurityConfig`: configures auth filter chain, CORS/auth rules, and endpoint security.
 - `TOTPConfig`: wires TOTP verifier/generator beans from `totp.*` settings.
 - `AuthGlobalExceptionHandler`: module-specific auth exception mapping.
-- `JwtAuthFilter`: parses JWT from request and sets Spring Security authentication.
+- `JwtAuthFilter`: parses JWT from request and sets Spring Security authentication; an expired or malformed token leaves the request unauthenticated.
 - `RequestLoggingFilter`: request-level logging filter for auth endpoints.
 - `AuthProperties`: root typed config (`bitecode.*`) for auth/security/app.
 - `TOTPProperties`: typed config for TOTP issuer/secret/code/time.
@@ -137,12 +138,12 @@ OAuth2 identity linking, and admin user/account operations.
 #### service
 
 - `AuthService`: authentication orchestration with MFA checks and token issuance.
-- `JwtService`: JWT generation/validation and refresh-token persistence/revocation.
+- `JwtService`: JWT generation/validation (access token requires an active refresh token row) and refresh-token persistence/revocation/replacement.
 - `OAuth2ProvidersService`: OAuth2 user loading, identity linking, success redirect token issuance.
 - `TOTPService`: TOTP QR/secret generation and code verification.
 - `UserService`: user lifecycle domain logic and `UserDetailsService` implementation.
 - `AdminUserService`: admin-level user querying, invitation, and managed account creation.
-- `AdminAuthService`: admin auth operations (refresh-token revoke).
+- `AdminAuthService`: admin auth operations (revoke all active refresh tokens; 404 when none).
 - `UserServiceFacadeImpl`: bridge from identity internals to `_common` `UserServiceFacade`.
 
 #### provider

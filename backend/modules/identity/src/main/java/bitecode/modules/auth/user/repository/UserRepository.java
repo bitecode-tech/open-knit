@@ -41,6 +41,12 @@ public interface UserRepository extends JpaRepository<User, Long>, CustomUserRep
     @Query("SELECT u FROM User u where u.uuid in :userIds")
     List<User> findAllByUuidInWithUserData(List<UUID> userIds);
 
+    /**
+     * Locks the user row until the transaction ends and returns the currently committed password hash.
+     */
+    @Query(value = "SELECT password FROM auth.\"user\" WHERE id = :userId FOR NO KEY UPDATE", nativeQuery = true)
+    String lockPasswordHash(Long userId);
+
     @Transactional
     @Modifying
     @Query("UPDATE User u SET u.password = :newPassword WHERE u.email = :email")

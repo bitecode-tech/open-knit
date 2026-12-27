@@ -5,8 +5,10 @@ import bitecode.modules._common.service.cache.CacheService;
 import bitecode.modules._common.service.email.EmailService;
 import bitecode.modules._common.util.RandomCodeGeneratorUtils;
 import bitecode.modules.auth.auth.AuthService;
+import bitecode.modules.auth.auth.JwtService;
 import bitecode.modules.auth.auth.TOTPService;
 import bitecode.modules.auth.auth.config.properties.AuthProperties;
+import bitecode.modules.auth.auth.model.entity.RefreshToken;
 import bitecode.modules.auth.auth.model.enums.MfaMethod;
 import bitecode.modules.auth.auth.util.PasswordUtils;
 import bitecode.modules.auth.user.model.data.SetupMfaMethodDetails;
@@ -69,6 +71,8 @@ public class UserService implements UserDetailsService {
     private final EmailService emailService;
     @Autowired
     private final TOTPService totpService;
+    @Autowired
+    private final JwtService jwtService;
 
     public Optional<User> findUserByUuid(UUID userId) {
         return userRepository.findByUuid(userId);
@@ -93,6 +97,11 @@ public class UserService implements UserDetailsService {
 
     public Optional<User> findUserByIdFetchRoles(Long id) {
         return userRepository.findById(id);
+    }
+
+    @Nullable
+    public String lockPasswordHash(Long userId) {
+        return userRepository.lockPasswordHash(userId);
     }
 
     public Page<UUID> findAllRegisteredUsers(Pageable pageable) {
@@ -166,15 +175,16 @@ public class UserService implements UserDetailsService {
     }
 
     @Transactional
-    public User changePassword(UUID userId, String newPwd, String oldPwd) {
+    public RefreshToken changePassword(UUID userId, String newPwd, String oldPwd) {
         var user = findUserByUuid(userId)
                 .orElseThrow(() -> new HttpClientErrorException(HttpStatus.NOT_FOUND));
 
-        if (user.getPassword() != null && !PasswordUtils.checkPassword(oldPwd, user.getPassword())) {
+        var passwordHash = lockPasswordHash(user.getId());
+        if (passwordHash != null && !PasswordUtils.checkPassword(oldPwd, passwordHash)) {
             throw new HttpClientErrorException(HttpStatus.BAD_REQUEST, "Passwords do not match");
         }
         user.setPassword(hashPassword(newPwd));
-        return user;
+        return jwtService.replaceRefreshTokens(user);
     }
 
     public void initForgottenPasswordReset(String email) {
@@ -212,6 +222,7 @@ public class UserService implements UserDetailsService {
         return user.getUserData();
     }
 
+    @Transactional
     public void resetForgottenPassword(ResetForgottenPasswordRequest request) {
         var verificationCode = request.verificationCode();
         var forgottenPasswordData = FORGOTTEN_EMAIL_CODES_CACHE.get(verificationCode)
@@ -219,6 +230,7 @@ public class UserService implements UserDetailsService {
         if (forgottenPasswordData.verificationCode().equals(verificationCode)) {
             FORGOTTEN_EMAIL_CODES_CACHE.remove(verificationCode);
             userRepository.updatePasswordByEmail(forgottenPasswordData.username(), hashPassword(request.newPassword()));
+            jwtService.revokeRefreshTokens(forgottenPasswordData.username());
         } else {
             throw new HttpClientErrorException(HttpStatus.BAD_REQUEST, "Invalid verification code");
         }

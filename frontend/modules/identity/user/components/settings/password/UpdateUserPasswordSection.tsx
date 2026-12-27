@@ -11,31 +11,20 @@ import {useAuth} from "@identity/auth/contexts/AuthContext.tsx";
 interface FormInputs {
     currentPassword?: string,
     newPassword: string
-    confirmPassword?: string
+    confirmPassword: string
 }
 
 const formSchema = z.object({
-    currentPassword: z.union([
-        z.literal(""),
-        z.string().min(8, "Passwords need to be at least 8 characters")
-    ]).optional(),
-    newPassword: z.union([
-        z.literal(""),
-        z.string().min(8, "Passwords need to be at least 8 characters")
-    ]),
-    confirmPassword: z.string().optional()
-}).refine((data) => {
-    if (data.confirmPassword) {
-        return data.newPassword === data.confirmPassword;
-    }
-    return true;
-}, {
+    currentPassword: z.string().optional(),
+    newPassword: z.string().min(8, "Passwords need to be at least 8 characters"),
+    confirmPassword: z.string()
+}).refine((data) => data.newPassword === data.confirmPassword, {
     message: "Passwords must match",
     path: ["confirmPassword"],
 });
 
 export function UpdateUserPasswordSection() {
-    const {user} = useAuth();
+    const {user, refreshAuth} = useAuth();
 
     const {
         control,
@@ -49,25 +38,24 @@ export function UpdateUserPasswordSection() {
         defaultValues: {
             currentPassword: undefined,
             newPassword: "",
-            confirmPassword: undefined,
+            confirmPassword: "",
         }
     });
 
     const onSubmit: SubmitHandler<FormInputs> = async ({newPassword, currentPassword}) => {
         try {
             const state = await UserService.changePassword(newPassword, currentPassword);
-            if (state === ChangePasswordState.SUCCESS) {
-                showToast("success", "Password changed successfully.");
-            } else if (state === ChangePasswordState.PASSWORDS_MUST_BE_EQUAL) {
+            if (state === ChangePasswordState.INVALID_CURRENT_PASSWORD) {
                 setError('currentPassword', {
                     type: 'manual',
-                    message: 'Old and new passwords must match.',
+                    message: 'Current password is incorrect.',
                 })
-            } else {
-                showToast("error", "Error");
+                return;
             }
-        } catch (error) {
-            console.log(error)
+            await refreshAuth();
+            showToast("success", "Password changed successfully.");
+        } catch {
+            showToast("error", "Error");
         }
     };
     return (

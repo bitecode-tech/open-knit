@@ -1,3 +1,3 @@
 export enum ChangePasswordState {
-    SUCCESS, PASSWORDS_MUST_BE_EQUAL
+    SUCCESS, INVALID_CURRENT_PASSWORD
 }

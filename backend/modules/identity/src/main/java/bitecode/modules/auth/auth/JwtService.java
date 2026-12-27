@@ -13,6 +13,7 @@ import org.springframework.security.authorization.AuthorizationDeniedException;
 import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.client.HttpClientErrorException;
 
 import javax.crypto.SecretKey;
@@ -24,6 +25,7 @@ import java.util.*;
 @Service
 @RequiredArgsConstructor
 public class JwtService {
+    private static final String SESSION_ID_CLAIM = "sid";
 
     @Value("${bitecode.security.jwt.secret-key}")
     private String secretKey;
@@ -39,23 +41,17 @@ public class JwtService {
 
     private final RefreshTokenRepository refreshTokenRepository;
 
-    public String generateAccessToken(User user) {
+    public String generateAccessToken(User user, RefreshToken refreshToken) {
         var claims = createGenericClaimsMap(user);
+        claims.put(SESSION_ID_CLAIM, refreshToken.getId());
         claims.put("roles", user.getAuthorities().stream().map(GrantedAuthority::getAuthority).toList());
         return createToken(claims, user.getUsername(), accessTokenExpiration);
     }
 
     public RefreshToken generateRefreshToken(User user, boolean shortLived) {
         return refreshTokenRepository.findByUsernameAndRevokedFalseAndExpirationTimeGreaterThan(user.getUsername(), Instant.now())
-                .orElseGet(() -> {
-                    var refreshToken = RefreshToken.builder()
-                            .userId(user.getId())
-                            .username(user.getUsername())
-                            .expirationTime(Instant.now().plus(shortLived ? shortRefreshTokenExpiration : refreshTokenExpiration, ChronoUnit.MINUTES))
-                            .revoked(false)
-                            .build();
-                    return refreshTokenRepository.save(refreshToken);
-                });
+                .orElseGet(() -> saveNewRefreshToken(user,
+                        Instant.now().plus(shortLived ? shortRefreshTokenExpiration : refreshTokenExpiration, ChronoUnit.MINUTES)));
     }
 
     public Optional<RefreshToken> validateRefreshToken(UUID refreshTokenId) {
@@ -63,11 +59,30 @@ public class JwtService {
         return refreshTokenOpt.filter(refreshToken -> !refreshToken.isRevoked() && !refreshToken.getExpirationTime().isBefore(Instant.now()));
     }
 
-    public void revokeRefreshToken(String username) {
-        var token = refreshTokenRepository.findByUsernameAndRevokedFalseAndExpirationTimeGreaterThan(username, Instant.now())
-                .orElseThrow(() -> new HttpClientErrorException(HttpStatus.NOT_FOUND));
-        token.setRevoked(true);
-        refreshTokenRepository.save(token);
+    @Transactional
+    public List<RefreshToken> revokeRefreshTokens(String username) {
+        var activeTokens = refreshTokenRepository.findAllByUsernameAndRevokedFalseAndExpirationTimeGreaterThan(username, Instant.now());
+        activeTokens.forEach(activeToken -> activeToken.setRevoked(true));
+        return activeTokens;
+    }
+
+    @Transactional
+    public RefreshToken replaceRefreshTokens(User user) {
+        var latestExpirationTime = revokeRefreshTokens(user.getUsername()).stream()
+                .map(RefreshToken::getExpirationTime)
+                .max(Comparator.naturalOrder())
+                .orElseThrow(() -> new HttpClientErrorException(HttpStatus.UNAUTHORIZED));
+        return saveNewRefreshToken(user, latestExpirationTime);
+    }
+
+    private RefreshToken saveNewRefreshToken(User user, Instant expirationTime) {
+        var refreshToken = RefreshToken.builder()
+                .userId(user.getId())
+                .username(user.getUsername())
+                .expirationTime(expirationTime)
+                .revoked(false)
+                .build();
+        return refreshTokenRepository.save(refreshToken);
     }
 
     private Map<String, Object> createGenericClaimsMap(User user) {
@@ -92,8 +107,12 @@ public class JwtService {
             Claims claims = decodeToken(token);
             String username = claims.getSubject();
             Date expirationDate = claims.getExpiration();
+            Long refreshTokenId = claims.get(SESSION_ID_CLAIM, Long.class);
 
-            return username.equals(userDetails.getUsername()) && !expirationDate.before(new Date());
+            return username.equals(userDetails.getUsername())
+                    && !expirationDate.before(new Date())
+                    && refreshTokenId != null
+                    && refreshTokenRepository.existsByIdAndRevokedFalseAndExpirationTimeGreaterThan(refreshTokenId, Instant.now());
         } catch (Exception e) {
             return false;
         }

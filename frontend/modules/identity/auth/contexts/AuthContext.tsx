@@ -49,6 +49,8 @@ export const AuthProvider = ({children}: { children: React.ReactNode }) => {
             .then(syncFromService);
     };
 
+    useEffect(() => AuthService.onSessionEnded(syncFromService), []);
+
     useEffect(() => {
         refreshAuth()
             .then(() => setInitialLoading(false));

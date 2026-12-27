@@ -28,9 +28,17 @@ public class AuthAdminTest extends AuthIntegrationTest {
     @Test
     @DisplayName("Admin should revoke user refresh token")
     void shouldSignInNoMfaTest() {
-        var user = testDataFactory.createTestUser("shouldSignInNoMfaTest").user();
+        var userData = testDataFactory.createTestUser("shouldSignInNoMfaTest");
+        var user = userData.user();
 
         // @formatter:off
+        given()
+                .auth().oauth2(userData.accessToken())
+        .when()
+                .get(Paths.User.GET.self)
+        .then()
+                .statusCode(200);
+
         given()
                 .auth().oauth2(adminUserData.accessToken())
         .when()
@@ -42,6 +50,15 @@ public class AuthAdminTest extends AuthIntegrationTest {
         var revokedRefreshToken = refreshTokenRepository.findAll().stream()
                 .filter(refreshToken -> refreshToken.getUsername().equals(user.getUsername())).findFirst().get();
         assertThat(revokedRefreshToken.isRevoked(), is(true));
+
+        // @formatter:off
+        given()
+                .auth().oauth2(userData.accessToken())
+        .when()
+                .get(Paths.User.GET.self)
+        .then()
+                .statusCode(401);
+        // @formatter:on
     }
 
     @Test

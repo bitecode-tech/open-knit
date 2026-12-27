@@ -35,7 +35,7 @@ public class TestDataFactory {
         user.setRoles(Set.of(userRole));
         user = userRepository.save(user);
         var refreshToken = jwtService.generateRefreshToken(user, false);
-        var accessToken = jwtService.generateAccessToken(user);
+        var accessToken = jwtService.generateAccessToken(user, refreshToken);
         return new TestUserData(user, refreshToken, accessToken);
     }
 
@@ -49,7 +49,8 @@ public class TestDataFactory {
         var userRole = UserRole.builder().role(defaultRole).user(user).build();
         user.setRoles(Set.of(userRole));
         user = userRepository.save(user);
-        return new TestUserData(user, jwtService.generateRefreshToken(user, false), jwtService.generateAccessToken(user));
+        var refreshToken = jwtService.generateRefreshToken(user, false);
+        return new TestUserData(user, refreshToken, jwtService.generateAccessToken(user, refreshToken));
     }
 
     public TestUserData createCustomTestUser(User user, boolean generateTokens) {
@@ -59,8 +60,9 @@ public class TestDataFactory {
         user = userRepository.save(user);
         var dataBuilder = TestUserData.builder().user(user);
         if (generateTokens) {
-            dataBuilder.refreshToken(jwtService.generateRefreshToken(user, false));
-            dataBuilder.accessToken(jwtService.generateAccessToken(user));
+            var refreshToken = jwtService.generateRefreshToken(user, false);
+            dataBuilder.refreshToken(refreshToken);
+            dataBuilder.accessToken(jwtService.generateAccessToken(user, refreshToken));
         }
         return dataBuilder.build();
     }

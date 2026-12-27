@@ -1,15 +1,20 @@
 import AuthClient from "@identity/auth/clients/http/AuthClient.ts";
 import {jwtDecode} from "jwt-decode";
-import axios, {AxiosInstance, CreateAxiosDefaults} from "axios";
+import axios, {AxiosInstance, CreateAxiosDefaults, InternalAxiosRequestConfig} from "axios";
 import {SignInState} from "@identity/auth/types/enums/SignInState.ts";
 import {configureAxios} from "@common/config/AxiosConfig.ts";
 import {MfaMethod} from "@identity/user/types/model/MfaMethod.ts";
 import {User} from "@identity/user/types/model/User.ts";
 
+interface RetryableRequestConfig extends InternalAxiosRequestConfig {
+    retriedAfterUnauthorized?: boolean;
+}
+
 class AuthService {
     private user: User | null = null;
     private accessToken: string | null = null;
     private accessTokenExpDate: Date | null = null;
+    private readonly sessionEndedListeners = new Set<() => void>();
 
     get isLoggedIn(): boolean {
         return this.user !== null && this.accessToken !== null && this.accessTokenExpDate !== null;
@@ -51,6 +56,7 @@ class AuthService {
     }
 
     public async refreshAccessToken(): Promise<boolean> {
+        const accessTokenAtStart = this.accessToken;
         try {
             const resp = await AuthClient.refreshAccessToken();
             this.accessToken = resp.accessToken;
@@ -59,6 +65,12 @@ class AuthService {
             return true;
         } catch (error) {
             console.error('Token refresh failed:', error);
+            const refused = axios.isAxiosError(error) && (error.response?.status === 401 || error.response?.status === 404);
+            // A newer token stored while this refresh was running keeps the session alive.
+            if (refused && this.accessToken === accessTokenAtStart) {
+                this.clearSession();
+                this.sessionEndedListeners.forEach((listener) => listener());
+            }
             return false;
         }
     }
@@ -68,8 +80,15 @@ class AuthService {
         return this.addAuthorizationInterceptor(axiosInstance);
     }
 
-    public addAuthorizationInterceptor(axios: AxiosInstance) {
-        axios.interceptors.request.use(async (config) => {
+    public onSessionEnded(listener: () => void): () => void {
+        this.sessionEndedListeners.add(listener);
+        return () => {
+            this.sessionEndedListeners.delete(listener);
+        };
+    }
+
+    public addAuthorizationInterceptor(axiosInstance: AxiosInstance) {
+        axiosInstance.interceptors.request.use(async (config) => {
             if (this.accessToken && this.accessTokenExpDate) {
                 const currentTime = Date.now();
                 if (this.accessTokenExpDate.getTime() - currentTime >= 10 * 1000) {
@@ -77,18 +96,33 @@ class AuthService {
                     return config;
                 }
             }
-            try {
-                await this.refreshAccessToken();
-            } catch (error) {
-                void this.logout();
-                throw error;
-            }
+            await this.refreshAccessToken();
             if (this.accessToken) {
                 config.headers.Authorization = `Bearer ${this.accessToken}`;
             }
             return config;
         })
-        return configureAxios(axios);
+        axiosInstance.interceptors.response.use(undefined, async (error: unknown) => {
+            if (!axios.isAxiosError(error) || error.response?.status !== 401 || !error.config) {
+                throw error;
+            }
+            const config: RetryableRequestConfig = error.config;
+            if (config.retriedAfterUnauthorized) {
+                throw error;
+            }
+            if (await this.refreshAccessToken()) {
+                config.retriedAfterUnauthorized = true;
+                return axiosInstance.request(config);
+            }
+            throw error;
+        })
+        return configureAxios(axiosInstance);
+    }
+
+    private clearSession() {
+        this.user = null;
+        this.accessToken = null;
+        this.accessTokenExpDate = null;
     }
 
     private setAccessTokenExpTime() {
@@ -104,11 +138,7 @@ class AuthService {
 
     public async logout(): Promise<void> {
         return AuthClient.logout()
-            .then(() => {
-                this.user = null;
-                this.accessToken = null;
-                this.accessTokenExpDate = null;
-            })
+            .then(() => this.clearSession())
     }
 }
 

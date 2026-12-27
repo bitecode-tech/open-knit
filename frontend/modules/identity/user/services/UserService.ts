@@ -1,3 +1,4 @@
+import axios from "axios";
 import UserClient from "@identity/user/clients/http/UserClient.ts";
 import {SignUpState} from "@identity/auth/types/enums/SignUpState.ts";
 import {ChangePasswordState} from "@identity/auth/types/enums/ChangePasswordState.ts";
@@ -49,9 +50,13 @@ class UserService {
     }
 
     public async changePassword(newPassword: string, oldPassword?: string): Promise<ChangePasswordState> {
-        const resp = await UserClient.changePassword({oldPassword, newPassword});
-        if (resp.status === 400) {
-            return ChangePasswordState.PASSWORDS_MUST_BE_EQUAL;
+        try {
+            await UserClient.changePassword({oldPassword, newPassword});
+        } catch (error) {
+            if (axios.isAxiosError(error) && error.response?.status === 400) {
+                return ChangePasswordState.INVALID_CURRENT_PASSWORD;
+            }
+            throw error;
         }
         return ChangePasswordState.SUCCESS;
     }

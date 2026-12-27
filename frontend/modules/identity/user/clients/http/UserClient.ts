@@ -1,4 +1,4 @@
-import axios, {AxiosInstance, AxiosResponse} from "axios";
+import axios, {AxiosInstance} from "axios";
 import {SignUpRequest} from "@identity/user/types/request/SignUpRequest.ts";
 import {User} from "@identity/user/types/model/User.ts";
 import {SetMfaRequest} from "@identity/user/types/request/SetMfaRequest.ts";
@@ -51,8 +51,8 @@ class UserClient {
         await this.noAuthAxios.post('/passwords/recovery', payload);
     }
 
-    async changePassword(payload: ChangePasswordRequest): Promise<AxiosResponse> {
-        return await this.axios.post('/passwords/recovery', payload);
+    async changePassword(payload: ChangePasswordRequest): Promise<void> {
+        await this.axios.put('/passwords', payload);
     }
 
     async getUserData(): Promise<UserData> {

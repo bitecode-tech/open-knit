@@ -70,9 +70,10 @@ public class OAuth2ProvidersService implements OAuth2UserService<OidcUserRequest
         String email = oAuth2User.getAttribute("email");
 
         var user = userService.findUserByEmail(email).orElseThrow();
-        response.addCookie(AuthController.createRefreshTokenCookie(jwtService.generateRefreshToken(user, false), activeProfile));
+        var refreshToken = jwtService.generateRefreshToken(user, false);
+        response.addCookie(AuthController.createRefreshTokenCookie(refreshToken, activeProfile));
 
-        response.sendRedirect(properties.getApp().getFrontendUrl() + "/oauth2/success?token=" + jwtService.generateAccessToken(user));
+        response.sendRedirect(properties.getApp().getFrontendUrl() + "/oauth2/success?token=" + jwtService.generateAccessToken(user, refreshToken));
     }
 
     private OauthIdentity findAndLinkOrCreateNewUser(String email, String registrationId, String providerUserId) {
