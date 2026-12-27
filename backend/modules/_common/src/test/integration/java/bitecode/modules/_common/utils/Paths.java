@@ -12,6 +12,7 @@ public interface Paths {
         interface POST {
             String signIn = basePath + "/login";
             String refreshToken = basePath + "/tokens/access";
+            String logout = basePath + "/logout";
         }
 
         interface DELETE {

@@ -49,14 +49,19 @@ public class JwtService {
     }
 
     public RefreshToken generateRefreshToken(User user, boolean shortLived) {
-        return refreshTokenRepository.findByUsernameAndRevokedFalseAndExpirationTimeGreaterThan(user.getUsername(), Instant.now())
-                .orElseGet(() -> saveNewRefreshToken(user,
-                        Instant.now().plus(shortLived ? shortRefreshTokenExpiration : refreshTokenExpiration, ChronoUnit.MINUTES)));
+        var lifetimeMinutes = shortLived ? shortRefreshTokenExpiration : refreshTokenExpiration;
+        return saveNewRefreshToken(user, Instant.now().plus(lifetimeMinutes, ChronoUnit.MINUTES));
     }
 
     public Optional<RefreshToken> validateRefreshToken(UUID refreshTokenId) {
         var refreshTokenOpt = refreshTokenRepository.findByUuid(refreshTokenId);
         return refreshTokenOpt.filter(refreshToken -> !refreshToken.isRevoked() && !refreshToken.getExpirationTime().isBefore(Instant.now()));
+    }
+
+    @Transactional
+    public void revokeRefreshToken(UUID refreshTokenId) {
+        refreshTokenRepository.findByUuid(refreshTokenId)
+                .ifPresent(refreshToken -> refreshToken.setRevoked(true));
     }
 
     @Transactional
@@ -67,12 +72,13 @@ public class JwtService {
     }
 
     @Transactional
-    public RefreshToken replaceRefreshTokens(User user) {
-        var latestExpirationTime = revokeRefreshTokens(user.getUsername()).stream()
+    public RefreshToken replaceRefreshTokens(User user, Long currentSessionId) {
+        var currentExpirationTime = revokeRefreshTokens(user.getUsername()).stream()
+                .filter(refreshToken -> refreshToken.getId().equals(currentSessionId))
+                .findFirst()
                 .map(RefreshToken::getExpirationTime)
-                .max(Comparator.naturalOrder())
                 .orElseThrow(() -> new HttpClientErrorException(HttpStatus.UNAUTHORIZED));
-        return saveNewRefreshToken(user, latestExpirationTime);
+        return saveNewRefreshToken(user, currentExpirationTime);
     }
 
     private RefreshToken saveNewRefreshToken(User user, Instant expirationTime) {
@@ -107,7 +113,7 @@ public class JwtService {
             Claims claims = decodeToken(token);
             String username = claims.getSubject();
             Date expirationDate = claims.getExpiration();
-            Long refreshTokenId = claims.get(SESSION_ID_CLAIM, Long.class);
+            Long refreshTokenId = extractSessionId(claims);
 
             return username.equals(userDetails.getUsername())
                     && !expirationDate.before(new Date())
@@ -116,6 +122,14 @@ public class JwtService {
         } catch (Exception e) {
             return false;
         }
+    }
+
+    public Long extractSessionId(String token) {
+        return extractSessionId(decodeToken(token));
+    }
+
+    private Long extractSessionId(Claims claims) {
+        return claims.get(SESSION_ID_CLAIM, Long.class);
     }
 
     public Claims decodeToken(String token) {

@@ -21,7 +21,7 @@ interface UploadDocumentsFormData {
     newFiles: File[];
 }
 
-const uploadDocumentsSchema: z.ZodType<UploadDocumentsFormData> = z.object({
+const uploadDocumentsSchema: z.ZodType<UploadDocumentsFormData, UploadDocumentsFormData> = z.object({
     existingFiles: z.array(z.object({
         id: z.string(),
         name: z.string(),

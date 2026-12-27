@@ -2,3 +2,8 @@ onlyBuiltDependencies:
     - esbuild
 ignoredBuiltDependencies:
     - canvas
+overrides:
+    # flowbite-react pins deepmerge-ts 7; no flowbite-react release ships the patched major.
+    deepmerge-ts@7: ^8.0.3
+    # flowbite-react 0.11 pins typescript-estree 8.26.0, which needs a vulnerable minimatch 9.
+    flowbite-react@0.11>@typescript-eslint/typescript-estree: ^8.77.0

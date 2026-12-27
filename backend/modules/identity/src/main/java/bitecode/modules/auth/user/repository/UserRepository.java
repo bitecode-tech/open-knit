@@ -49,7 +49,8 @@ public interface UserRepository extends JpaRepository<User, Long>, CustomUserRep
 
     @Transactional
     @Modifying
-    @Query("UPDATE User u SET u.password = :newPassword WHERE u.email = :email")
+    // Bumps the version so a stale entity write (for example an MFA change) cannot restore the old password.
+    @Query("UPDATE User u SET u.password = :newPassword, u.version = u.version + 1 WHERE u.email = :email")
     int updatePasswordByEmail(String email, String newPassword);
 
     @Transactional

@@ -11,7 +11,7 @@ The scaffolder:
 
 ## Prerequisites
 
-- Node.js 20+ (recommended)
+- Node.js 22.15+ or 24+
 - `pnpm`
 - existing repo layout:
     - `backend/`

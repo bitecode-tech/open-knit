@@ -9,11 +9,13 @@ import bitecode.modules.auth.auth.repository.RefreshTokenRepository;
 import bitecode.modules.auth.user.model.entity.User;
 import bitecode.modules.auth.user.model.request.ChangePasswordRequest;
 import bitecode.modules.auth.user.model.request.ResetForgottenPasswordRequest;
+import bitecode.modules.auth.user.repository.UserRepository;
 import io.jsonwebtoken.JwtBuilder;
 import io.jsonwebtoken.Jwts;
 import io.jsonwebtoken.security.Keys;
 import io.restassured.http.ContentType;
 import io.restassured.response.Response;
+import io.restassured.specification.RequestSpecification;
 import jakarta.mail.MessagingException;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -23,6 +25,7 @@ import org.mockito.Captor;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.core.GrantedAuthority;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
@@ -31,10 +34,13 @@ import org.springframework.web.util.UriComponentsBuilder;
 
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.Base64;
 import java.util.Date;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
@@ -47,8 +53,10 @@ import static io.restassured.RestAssured.given;
 import static org.awaitility.Awaitility.await;
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.*;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.verify;
 
 @ExtendWith(MockitoExtension.class)
@@ -58,6 +66,9 @@ public class SessionRevocationTest extends AuthIntegrationTest {
 
     @Autowired
     RefreshTokenRepository refreshTokenRepository;
+
+    @Autowired
+    UserRepository userRepository;
 
     @Autowired
     JdbcTemplate jdbcTemplate;
@@ -77,7 +88,6 @@ public class SessionRevocationTest extends AuthIntegrationTest {
     @Test
     @DisplayName("Password change ends other sessions and keeps the current one")
     void passwordChangeShouldReplaceSessionTest() {
-        // no factory tokens, so that the login below creates the short (not remembered) session
         var user = testDataFactory.createCustomTestUser(User.builder()
                 .email("passwordChangeShouldReplaceSessionTest@test.com")
                 .password(TEST_USER_HASHED_PASSWORD)
@@ -134,27 +144,8 @@ public class SessionRevocationTest extends AuthIntegrationTest {
         var username = userData.user().getUsername();
         assertSelfStatus(userData.accessToken(), 200);
 
-        // @formatter:off
-        given()
-        .when()
-                .post(Paths.User.POST.requestForgottenPassword(username))
-        .then()
-                .statusCode(200);
-        // @formatter:on
-
-        verify(emailService).sendEmail(eq(username), any(), any(), mapCaptor.capture());
-        var link = (String) mapCaptor.getValue().get("link");
-        var verificationCode = UriComponentsBuilder.fromUriString(link).build().getQueryParams().getFirst("verificationCode");
-
-        // @formatter:off
-        given()
-                .contentType(ContentType.JSON)
-                .body(new ResetForgottenPasswordRequest(verificationCode, 0, NEW_PASSWORD))
-        .when()
-                .post(Paths.User.POST.resetForgottenPassword)
-        .then()
-                .statusCode(200);
-        // @formatter:on
+        var verificationCode = requestResetCode(username);
+        resetPassword(verificationCode, NEW_PASSWORD).then().statusCode(200);
 
         refreshAccessToken(userData.refreshToken().getUuid().toString()).then().statusCode(401);
         assertSelfStatus(userData.accessToken(), 401);
@@ -217,6 +208,226 @@ public class SessionRevocationTest extends AuthIntegrationTest {
         assertSelfStatus(accessTokenBuilder(userData).compact(), 401);
     }
 
+    @Test
+    @DisplayName("Every login should get its own refresh token")
+    void everyLoginShouldGetOwnRefreshTokenTest() {
+        var username = testDataFactory.createTestUser("everyLoginOwnRefreshTokenTest").user().getUsername();
+
+        var firstLogin = login(username, TEST_USER_PASSWORD);
+        var secondLogin = login(username, TEST_USER_PASSWORD);
+
+        firstLogin.then().statusCode(200);
+        secondLogin.then().statusCode(200);
+        assertThat(secondLogin.cookie(AuthController.REFRESH_TOKEN_COOKIE_NAME),
+                not(firstLogin.cookie(AuthController.REFRESH_TOKEN_COOKIE_NAME)));
+    }
+
+    @Test
+    @DisplayName("Logout should end only the session that logs out")
+    void logoutShouldEndOnlyOwnSessionTest() {
+        var username = testDataFactory.createTestUser("logoutShouldEndOnlyOwnSessionTest").user().getUsername();
+        var firstLogin = login(username, TEST_USER_PASSWORD);
+        var secondLogin = login(username, TEST_USER_PASSWORD);
+        var firstRefreshCookie = firstLogin.cookie(AuthController.REFRESH_TOKEN_COOKIE_NAME);
+        var firstAccessToken = firstLogin.jsonPath().getString("accessToken");
+        var secondRefreshCookie = secondLogin.cookie(AuthController.REFRESH_TOKEN_COOKIE_NAME);
+        var secondAccessToken = secondLogin.jsonPath().getString("accessToken");
+        assertSelfStatus(firstAccessToken, 200);
+
+        given()
+                .cookie(AuthController.REFRESH_TOKEN_COOKIE_NAME, firstRefreshCookie)
+                .post(Paths.Auth.POST.logout)
+                .then()
+                .statusCode(200);
+
+        refreshAccessToken(firstRefreshCookie).then().statusCode(401);
+        assertSelfStatus(firstAccessToken, 401);
+        refreshAccessToken(secondRefreshCookie).then().statusCode(200);
+        assertSelfStatus(secondAccessToken, 200);
+    }
+
+    @Test
+    @DisplayName("Logout without a usable cookie should succeed and clear the cookie")
+    void logoutWithoutUsableCookieShouldSucceedTest() {
+        assertLogoutClearsCookie(given());
+        assertLogoutClearsCookie(given().cookie(AuthController.REFRESH_TOKEN_COOKIE_NAME, "garbage"));
+        assertLogoutClearsCookie(given().cookie(AuthController.REFRESH_TOKEN_COOKIE_NAME, UUID.randomUUID().toString()));
+    }
+
+    @Test
+    @DisplayName("Account without a password should set one only through the emailed link")
+    void passwordlessAccountShouldSetPasswordOnlyByEmailTest() throws MessagingException {
+        var userData = testDataFactory.createTestUser("passwordlessAccountTest");
+        var username = userData.user().getUsername();
+        jdbcTemplate.update("UPDATE auth.\"user\" SET password = NULL WHERE email = ?", username);
+
+        changePassword(userData.accessToken(), TEST_USER_PASSWORD).then().statusCode(403);
+
+        assertThat(jdbcTemplate.queryForObject("SELECT password FROM auth.\"user\" WHERE email = ?", String.class, username), nullValue());
+        refreshAccessToken(userData.refreshToken().getUuid().toString()).then().statusCode(200);
+        assertSelfStatus(userData.accessToken(), 200);
+
+        resetPassword(requestResetCode(username), NEW_PASSWORD).then().statusCode(200);
+
+        login(username, NEW_PASSWORD).then().statusCode(200);
+    }
+
+    @Test
+    @DisplayName("Password change with a missing password should be refused and keep sessions")
+    void missingPasswordShouldBeRefusedTest() {
+        var userData = testDataFactory.createTestUser("missingPasswordShouldBeRefusedTest");
+
+        for (var requestBody : List.of(Map.of("newPassword", NEW_PASSWORD), Map.of("oldPassword", TEST_USER_PASSWORD))) {
+            given()
+                    .auth().oauth2(userData.accessToken())
+                    .contentType(ContentType.JSON)
+                    .body(requestBody)
+                    .put(Paths.User.PUT.changePassword)
+                    .then()
+                    .statusCode(400);
+        }
+
+        refreshAccessToken(userData.refreshToken().getUuid().toString()).then().statusCode(200);
+        assertSelfStatus(userData.accessToken(), 200);
+        login(userData.user().getUsername(), TEST_USER_PASSWORD).then().statusCode(200);
+    }
+
+    @Test
+    @DisplayName("Reset code issued before a password change should be refused")
+    void resetCodeShouldDieWithPasswordChangeTest() throws MessagingException {
+        var userData = testDataFactory.createTestUser("resetCodeDiesWithPasswordChangeTest");
+        var username = userData.user().getUsername();
+        var verificationCode = requestResetCode(username);
+        changePassword(userData.accessToken(), TEST_USER_PASSWORD).then().statusCode(200);
+
+        resetPassword(verificationCode, "otherPassword123").then().statusCode(404);
+
+        login(username, NEW_PASSWORD).then().statusCode(200);
+        login(username, "otherPassword123").then().statusCode(401);
+    }
+
+    @Test
+    @DisplayName("Using one reset code should invalidate the other ones")
+    void usedResetCodeShouldInvalidateOtherCodesTest() throws MessagingException {
+        var username = testDataFactory.createTestUser("usedResetCodeInvalidatesOthersTest").user().getUsername();
+        var firstCode = requestResetCode(username);
+        var secondCode = requestResetCode(username);
+        assertThat(secondCode, not(firstCode));
+
+        resetPassword(firstCode, NEW_PASSWORD).then().statusCode(200);
+        resetPassword(secondCode, "otherPassword123").then().statusCode(404);
+
+        login(username, NEW_PASSWORD).then().statusCode(200);
+        login(username, "otherPassword123").then().statusCode(401);
+    }
+
+    @Test
+    @DisplayName("Short session should keep its expiry when changing password next to a remembered device")
+    void shortSessionShouldKeepExpiryOnPasswordChangeTest() {
+        // no factory tokens, so that the remembered device holds the oldest session
+        var user = testDataFactory.createCustomTestUser(User.builder()
+                .email("shortSessionKeepsExpiryTest@test.com")
+                .password(TEST_USER_HASHED_PASSWORD)
+                .emailConfirmed(true)
+                .build(), false).user();
+        var rememberedLogin = login(user.getUsername(), TEST_USER_PASSWORD, true);
+        var shortLogin = login(user.getUsername(), TEST_USER_PASSWORD, false);
+        var rememberedExpiration = findExpirationTime(rememberedLogin.cookie(AuthController.REFRESH_TOKEN_COOKIE_NAME));
+        var shortExpiration = findExpirationTime(shortLogin.cookie(AuthController.REFRESH_TOKEN_COOKIE_NAME));
+        assertThat(shortExpiration, lessThan(rememberedExpiration));
+
+        var changeResponse = changePassword(shortLogin.jsonPath().getString("accessToken"), TEST_USER_PASSWORD);
+
+        changeResponse.then().statusCode(200);
+        assertThat(findExpirationTime(changeResponse.cookie(AuthController.REFRESH_TOKEN_COOKIE_NAME)), is(shortExpiration));
+    }
+
+    @Test
+    @DisplayName("Password reset should not be undone by a stale copy of the user")
+    void passwordResetShouldNotBeUndoneByStaleUserTest() throws MessagingException {
+        var username = testDataFactory.createTestUser("passwordResetStaleUserTest").user().getUsername();
+        var verificationCode = requestResetCode(username);
+
+        try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
+            assertThrows(OptimisticLockingFailureException.class, () -> transactionTemplate.executeWithoutResult(status -> {
+                // read only before the reset, so that this transaction holds no lock the reset would wait for
+                var staleUser = userRepository.findByEmail(username).orElseThrow();
+                var resetResponse = CompletableFuture.supplyAsync(() -> resetPassword(verificationCode, NEW_PASSWORD), executor)
+                        .orTimeout(10, TimeUnit.SECONDS)
+                        .join();
+                resetResponse.then().statusCode(200);
+
+                staleUser.setMfaEnabled(true);
+                userRepository.saveAndFlush(staleUser);
+            }));
+        }
+
+        login(username, NEW_PASSWORD).then().statusCode(200);
+        login(username, TEST_USER_PASSWORD).then().statusCode(401);
+    }
+
+    @Test
+    @DisplayName("Password longer than 72 bytes should be refused")
+    void tooLongPasswordShouldBeRefusedTest() throws MessagingException {
+        var userData = testDataFactory.createTestUser("tooLongPasswordShouldBeRefusedTest");
+        var username = userData.user().getUsername();
+        // 37 characters, 74 bytes in UTF-8
+        var tooLongPassword = "\u017c".repeat(37);
+
+        given()
+                .auth().oauth2(userData.accessToken())
+                .contentType(ContentType.JSON)
+                .body(new ChangePasswordRequest(TEST_USER_PASSWORD, tooLongPassword))
+                .put(Paths.User.PUT.changePassword)
+                .then()
+                .statusCode(400);
+        resetPassword(requestResetCode(username), tooLongPassword).then().statusCode(400);
+
+        login(username, TEST_USER_PASSWORD).then().statusCode(200);
+    }
+
+    @Test
+    @DisplayName("Password reset without a verification code should be refused")
+    void passwordResetWithoutVerificationCodeShouldBeRefusedTest() {
+        given()
+                .contentType(ContentType.JSON)
+                .body(Map.of("pin", 0, "newPassword", NEW_PASSWORD))
+                .post(Paths.User.POST.resetForgottenPassword)
+                .then()
+                .statusCode(400);
+    }
+
+    private Instant findExpirationTime(String refreshCookie) {
+        return refreshTokenRepository.findByUuid(UUID.fromString(refreshCookie)).orElseThrow().getExpirationTime();
+    }
+
+    private String requestResetCode(String username) throws MessagingException {
+        given()
+                .post(Paths.User.POST.requestForgottenPassword(username))
+                .then()
+                .statusCode(200);
+
+        verify(emailService, atLeastOnce()).sendEmail(eq(username), any(), any(), mapCaptor.capture());
+        var link = (String) mapCaptor.getValue().get("link");
+        return UriComponentsBuilder.fromUriString(link).build().getQueryParams().getFirst("verificationCode");
+    }
+
+    private Response resetPassword(String verificationCode, String newPassword) {
+        return given()
+                .contentType(ContentType.JSON)
+                .body(new ResetForgottenPasswordRequest(verificationCode, 0, newPassword))
+                .post(Paths.User.POST.resetForgottenPassword);
+    }
+
+    private void assertLogoutClearsCookie(RequestSpecification request) {
+        request.post(Paths.Auth.POST.logout)
+                .then()
+                .statusCode(200)
+                .header("Set-Cookie", allOf(
+                        containsString(AuthController.REFRESH_TOKEN_COOKIE_NAME + "=;"),
+                        containsString("Expires=Thu, 01 Jan 1970")));
+    }
+
     private boolean isAnyBackendWaitingOnLock() {
         var waitingBackends = jdbcTemplate.queryForObject(
                 "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'", Integer.class);
@@ -236,9 +447,14 @@ public class SessionRevocationTest extends AuthIntegrationTest {
     }
 
     private Response login(String username, String password) {
+        return login(username, password, false);
+    }
+
+    private Response login(String username, String password, boolean rememberDevice) {
         var request = SignInRequest.builder()
                 .username(username)
                 .password(password)
+                .rememberDevice(rememberDevice)
                 .build();
         return given()
                 .contentType(ContentType.JSON)

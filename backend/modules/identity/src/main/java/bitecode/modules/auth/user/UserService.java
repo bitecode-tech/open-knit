@@ -175,16 +175,20 @@ public class UserService implements UserDetailsService {
     }
 
     @Transactional
-    public RefreshToken changePassword(UUID userId, String newPwd, String oldPwd) {
+    public RefreshToken changePassword(UUID userId, String newPwd, @Nullable String oldPwd, Long currentSessionId) {
         var user = findUserByUuid(userId)
                 .orElseThrow(() -> new HttpClientErrorException(HttpStatus.NOT_FOUND));
 
         var passwordHash = lockPasswordHash(user.getId());
-        if (passwordHash != null && !PasswordUtils.checkPassword(oldPwd, passwordHash)) {
+        if (passwordHash == null) {
+            // the first password is set through the emailed reset link, which proves mailbox control
+            throw new HttpClientErrorException(HttpStatus.FORBIDDEN, "Password is not set");
+        }
+        if (oldPwd == null || !PasswordUtils.checkPassword(oldPwd, passwordHash)) {
             throw new HttpClientErrorException(HttpStatus.BAD_REQUEST, "Passwords do not match");
         }
         user.setPassword(hashPassword(newPwd));
-        return jwtService.replaceRefreshTokens(user);
+        return jwtService.replaceRefreshTokens(user, currentSessionId);
     }
 
     public void initForgottenPasswordReset(String email) {
@@ -192,7 +196,7 @@ public class UserService implements UserDetailsService {
             var user = findUserByEmail(email)
                     .orElseThrow(() -> new HttpClientErrorException(HttpStatus.NOT_FOUND));
             var verificationCode = UUID.randomUUID().toString().replace("-", "");
-            FORGOTTEN_EMAIL_CODES_CACHE.put(verificationCode, new ForgottenPasswordData(verificationCode, user.getUsername()));
+            FORGOTTEN_EMAIL_CODES_CACHE.put(verificationCode, new ForgottenPasswordData(user.getUsername(), user.getPassword()));
             if (log.isDebugEnabled()) {
                 log.debug("Forgotten password req, username=%s, verificationCode=%s".formatted(user.getUsername(), verificationCode));
             }
@@ -227,13 +231,15 @@ public class UserService implements UserDetailsService {
         var verificationCode = request.verificationCode();
         var forgottenPasswordData = FORGOTTEN_EMAIL_CODES_CACHE.get(verificationCode)
                 .orElseThrow(() -> new HttpClientErrorException(HttpStatus.NOT_FOUND));
-        if (forgottenPasswordData.verificationCode().equals(verificationCode)) {
-            FORGOTTEN_EMAIL_CODES_CACHE.remove(verificationCode);
-            userRepository.updatePasswordByEmail(forgottenPasswordData.username(), hashPassword(request.newPassword()));
-            jwtService.revokeRefreshTokens(forgottenPasswordData.username());
-        } else {
-            throw new HttpClientErrorException(HttpStatus.BAD_REQUEST, "Invalid verification code");
+        var user = findUserByEmail(forgottenPasswordData.username())
+                .orElseThrow(() -> new HttpClientErrorException(HttpStatus.NOT_FOUND));
+        // the code is valid only while the password is the one that existed when it was issued
+        if (!Objects.equals(lockPasswordHash(user.getId()), forgottenPasswordData.passwordHash())) {
+            throw new HttpClientErrorException(HttpStatus.NOT_FOUND);
         }
+        userRepository.updatePasswordByEmail(forgottenPasswordData.username(), hashPassword(request.newPassword()));
+        FORGOTTEN_EMAIL_CODES_CACHE.remove(verificationCode);
+        jwtService.revokeRefreshTokens(forgottenPasswordData.username());
     }
 
     @Override
@@ -324,7 +330,7 @@ public class UserService implements UserDetailsService {
         this.EMAIL_VERIFICATION_RATE_LIMITER = cacheService.createCache("EMAIL_VERIFICATION_RATE_LIMITER", 10, TimeUnit.SECONDS);
     }
 
-    record ForgottenPasswordData(String verificationCode, String username) {
+    record ForgottenPasswordData(String username, @Nullable String passwordHash) {
 
     }
 }

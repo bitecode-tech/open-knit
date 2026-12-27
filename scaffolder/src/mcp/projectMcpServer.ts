@@ -1,5 +1,5 @@
 import {McpServer} from "@modelcontextprotocol/sdk/server/mcp.js";
-import {z} from "zod/v3";
+import {z} from "zod";
 import artifactStore from "./artifactStore";
 import {getProjectSetupRequirements} from "./setupRequirements";
 import type {PathsConfig} from "@/types/PathsConfig";
@@ -33,7 +33,7 @@ interface McpToolResult {
 interface McpToolConfig {
     title?: string;
     description?: string;
-    inputSchema?: Record<string, z.ZodTypeAny>;
+    inputSchema?: Record<string, z.ZodType>;
     annotations?: {destructiveHint?: boolean; openWorldHint?: boolean};
 }
 
@@ -46,7 +46,7 @@ type McpToolRegistrar = (
 interface McpPromptConfig {
     title?: string;
     description?: string;
-    argsSchema?: Record<string, z.ZodTypeAny>;
+    argsSchema?: Record<string, z.ZodType>;
 }
 
 type McpPromptRegistrar = (

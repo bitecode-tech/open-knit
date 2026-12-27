@@ -19,10 +19,10 @@ interface FormInputs extends NewSubscriptionPlanRequest {
 
 const formSchema = z.object({
     name: z.string().min(3, "Min 3 chars"),
-    price: z.number({coerce: true}),
+    price: z.coerce.number<number>(),
     currency: z.string(),
     paymentFrequencyType: z.enum(["DAYS", "WEEKS", "MONTHS", "YEARS"]),
-    paymentFrequency: z.number({coerce: true})
+    paymentFrequency: z.coerce.number<number>()
 });
 
 export function NewSubscriptionPlanModal({showModal, setShowModal}: NewSubscriptionPlanModalProps) {

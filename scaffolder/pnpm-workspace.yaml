@@ -1,2 +1,7 @@
 onlyBuiltDependencies:
   - esbuild
+overrides:
+  # drizzle-kit (latest) still pulls the unmaintained @esbuild-kit loader with a vulnerable esbuild 0.18.
+  "@esbuild-kit/core-utils>esbuild": ^0.25.0
+  # readdir-glob 4 is identical to 3 except for minimatch 11, the only patched line; archiver 8 still pins ^3.
+  "archiver>readdir-glob": ^4.0.1

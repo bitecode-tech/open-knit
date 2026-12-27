@@ -27,7 +27,7 @@ interface FormInputs {
 const formSchema = z.object({
     firstName: z.string().optional(),
     lastName: z.string().optional(),
-    email: z.string().email("Must be valid email"),
+    email: z.email("Must be valid email"),
     role: z.string().nonempty("Missing role")
 });
 
